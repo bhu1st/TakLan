@@ -1,5 +1,6 @@
 # PowerShell Release Build Script for TakLan
-# Dynamically reads version from wails.json and packages release build folder & zip archive.
+# Dynamically reads version from wails.json, builds embedded taklan-agent.exe + taklan.exe,
+# and packages release build folder & zip archive.
 
 $ErrorActionPreference = "Stop"
 
@@ -35,10 +36,24 @@ Write-Host "==========================================" -ForegroundColor Cyan
 Write-Host " Building TakLan Release v$version " -ForegroundColor Green
 Write-Host "==========================================" -ForegroundColor Cyan
 
-# 2. Run Wails Production Build inside desktop directory
-Write-Host "`n[1/4] Running Wails production build..." -ForegroundColor Yellow
+# 2. Build embedded taklan-agent.exe first inside desktop directory
+Write-Host "`n[1/5] Building background agent (taklan-agent.exe)..." -ForegroundColor Yellow
 Push-Location $DesktopDir
 try {
+    $AgentBinDir = Join-Path $DesktopDir "pkg\agentmgr\bin"
+    if (-not (Test-Path $AgentBinDir)) {
+        New-Item -ItemType Directory -Path $AgentBinDir -Force | Out-Null
+    }
+    $AgentExeOut = Join-Path $AgentBinDir "taklan-agent.exe"
+    go build -ldflags "-H=windowsgui -s -w -X main.Version=$version" -o $AgentExeOut ./cmd/taklan-agent
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to build taklan-agent.exe (exit code $LASTEXITCODE)"
+        Pop-Location
+        exit $LASTEXITCODE
+    }
+
+    # 3. Run Wails Production Build inside desktop directory (embeds taklan-agent.exe)
+    Write-Host "`n[2/5] Running Wails production build..." -ForegroundColor Yellow
     wails build
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Wails build failed with exit code $LASTEXITCODE"
@@ -47,28 +62,27 @@ try {
     }
 } catch {
     Pop-Location
-    Write-Error "Failed to execute 'wails build'. Ensure Wails CLI is installed and available in PATH."
+    Write-Error "Build failed. Ensure Go and Wails CLI are installed and available in PATH."
     exit 1
 }
 Pop-Location
 
-# 3. Setup Target Release Directory Structure at Repo Root
+# 4. Setup Target Release Directory Structure at Repo Root
 $ReleaseBaseDir = Join-Path $RepoRootDir "release"
 $FolderVersionName = "TakLan-win-v$version"
 $TargetReleaseDir = Join-Path $ReleaseBaseDir $FolderVersionName
 $ZipArchivePath = Join-Path $ReleaseBaseDir "$FolderVersionName.zip"
 
-Write-Host "`n[2/4] Preparing Release Directory: $TargetReleaseDir" -ForegroundColor Yellow
+Write-Host "`n[3/5] Preparing Release Directory: $TargetReleaseDir" -ForegroundColor Yellow
 
 if (Test-Path $TargetReleaseDir) {
     Remove-Item -Path $TargetReleaseDir -Recurse -Force
 }
 New-Item -ItemType Directory -Path $TargetReleaseDir -Force | Out-Null
 
-# 4. Copy Release Artifacts (Executable, LICENSE, README, Banner)
-Write-Host "`n[3/4] Copying build artifacts into release folder..." -ForegroundColor Yellow
+# 5. Copy Release Artifacts (Executable, LICENSE, README, Banner, Uninstall scripts)
+Write-Host "`n[4/5] Copying build artifacts into release folder..." -ForegroundColor Yellow
 
-# Executable from desktop/build/bin/
 $ExeSource = Join-Path $DesktopDir "build\bin\$outputFilename.exe"
 if (-not (Test-Path $ExeSource)) {
     $ExeSource = Join-Path $DesktopDir "$outputFilename.exe"
@@ -82,48 +96,34 @@ if (Test-Path $ExeSource) {
     exit 1
 }
 
-# LICENSE
-$LicenseSource = Join-Path $DesktopDir "LICENSE"
-if (-not (Test-Path $LicenseSource)) {
-    $LicenseSource = Join-Path $RepoRootDir "LICENSE"
+foreach ($asset in @("LICENSE", "README.md", "uninstall.ps1", "uninstall.cmd")) {
+    $src = Join-Path $DesktopDir $asset
+    if (-not (Test-Path $src)) {
+        $src = Join-Path $RepoRootDir $asset
+    }
+    if (Test-Path $src) {
+        Copy-Item -Path $src -Destination (Join-Path $TargetReleaseDir $asset) -Force
+        Write-Host "  [+] $asset" -ForegroundColor Green
+    } else {
+        Write-Warning "$asset file not found"
+    }
 }
 
-if (Test-Path $LicenseSource) {
-    Copy-Item -Path $LicenseSource -Destination (Join-Path $TargetReleaseDir "LICENSE") -Force
-    Write-Host "  [+] LICENSE" -ForegroundColor Green
-} else {
-    Write-Warning "LICENSE file not found"
-}
-
-# README.md
-$ReadmeSource = Join-Path $DesktopDir "README.md"
-if (-not (Test-Path $ReadmeSource)) {
-    $ReadmeSource = Join-Path $RepoRootDir "README.md"
-}
-
-if (Test-Path $ReadmeSource) {
-    Copy-Item -Path $ReadmeSource -Destination (Join-Path $TargetReleaseDir "README.md") -Force
-    Write-Host "  [+] README.md" -ForegroundColor Green
-} else {
-    Write-Warning "README.md not found"
-}
-
-# TakLan.png banner image
 $BannerSource = Join-Path $DesktopDir "TakLan.png"
 if (-not (Test-Path $BannerSource)) {
     $BannerSource = Join-Path $RepoRootDir "TakLan.png"
 }
-
 if (Test-Path $BannerSource) {
     Copy-Item -Path $BannerSource -Destination (Join-Path $TargetReleaseDir "TakLan.png") -Force
     Write-Host "  [+] TakLan.png (Banner)" -ForegroundColor Green
 }
 
-# 5. Create ZIP Archive for distribution
-Write-Host "`n[4/4] Creating ZIP Archive: $ZipArchivePath" -ForegroundColor Yellow
+# 6. Create ZIP Archive for distribution
+Write-Host "`n[5/5] Creating ZIP Archive: $ZipArchivePath" -ForegroundColor Yellow
 if (Test-Path $ZipArchivePath) {
     Remove-Item -Path $ZipArchivePath -Force
 }
+$ProgressPreference = 'SilentlyContinue'
 Compress-Archive -Path "$TargetReleaseDir\*" -DestinationPath $ZipArchivePath -Force
 Write-Host "  [+] ZIP Archive created successfully!" -ForegroundColor Green
 

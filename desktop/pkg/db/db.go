@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"taklan/pkg/sysinfo"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -80,6 +82,16 @@ func openAndInitSQLite(dbDir string) (*Database, error) {
 	}
 
 	return d, nil
+}
+
+// InitDBInDir opens and initializes history.db inside an explicit directory.
+func InitDBInDir(dbDir string) (*Database, error) {
+	return openAndInitSQLite(dbDir)
+}
+
+// InitUserDB initializes history.db strictly in the current OS user's per-user config directory.
+func InitUserDB() (*Database, error) {
+	return openAndInitSQLite(sysinfo.GetUserConfigDataDir())
 }
 
 func InitDB() (*Database, error) {

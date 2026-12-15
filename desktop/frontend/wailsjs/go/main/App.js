@@ -22,6 +22,10 @@ export function GetMessageHistory(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['GetMessageHistory'](arg1, arg2, arg3, arg4);
 }
 
+export function GetPendingFocusPeer() {
+  return window['go']['main']['App']['GetPendingFocusPeer']();
+}
+
 export function MinimizeToTray() {
   return window['go']['main']['App']['MinimizeToTray']();
 }

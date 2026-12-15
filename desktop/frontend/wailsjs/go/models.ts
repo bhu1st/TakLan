@@ -97,7 +97,7 @@ export namespace db {
 
 }
 
-export namespace main {
+export namespace ipc {
 	
 	export class CombinedPeer {
 	    id: string;
@@ -123,7 +123,7 @@ export namespace main {
 	        this.isOnline = source["isOnline"];
 	    }
 	}
-	export class InitialState {
+	export class StateSnapshot {
 	    myPeer: network.Peer;
 	    isHost: boolean;
 	    isConnected: boolean;
@@ -133,7 +133,7 @@ export namespace main {
 	    peers: CombinedPeer[];
 	
 	    static createFrom(source: any = {}) {
-	        return new InitialState(source);
+	        return new StateSnapshot(source);
 	    }
 	
 	    constructor(source: any = {}) {

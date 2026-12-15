@@ -119,11 +119,13 @@ type NOTIFYICONDATAW struct {
 }
 
 type Tray struct {
-	appName string
-	hWnd    syscall.Handle
-	nid     NOTIFYICONDATAW
-	onShow  func()
-	onExit  func()
+	appName     string
+	regName     string
+	iconExePath string
+	hWnd        syscall.Handle
+	nid         NOTIFYICONDATAW
+	onShow      func()
+	onExit      func()
 }
 
 var currentTray *Tray
@@ -145,6 +147,23 @@ func IsAutoStartEnabled(appName string) bool {
 		return false
 	}
 	return true
+}
+
+func RemoveAutoStart(appName string) error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Run`, registry.SET_VALUE)
+	if err != nil {
+		if err == registry.ErrNotExist {
+			return nil
+		}
+		return err
+	}
+	defer k.Close()
+
+	err = k.DeleteValue(appName)
+	if err != nil && err != registry.ErrNotExist {
+		return err
+	}
+	return nil
 }
 
 func SetAutoStart(appName string, enable bool) error {
@@ -206,7 +225,11 @@ func (t *Tray) showContextMenu() {
 	procAppendMenuW.Call(hMenu, uintptr(MF_STRING), uintptr(CMD_SHOW), uintptr(unsafe.Pointer(utf16Ptr("Open TakLan"))))
 
 	autoStartFlags := uintptr(MF_STRING)
-	if IsAutoStartEnabled(t.appName) {
+	regName := t.regName
+	if regName == "" {
+		regName = t.appName
+	}
+	if IsAutoStartEnabled(regName) {
 		autoStartFlags |= uintptr(MF_CHECKED)
 	}
 	procAppendMenuW.Call(hMenu, autoStartFlags, uintptr(CMD_AUTOSTART), uintptr(unsafe.Pointer(utf16Ptr("Run at Startup"))))
@@ -230,8 +253,8 @@ func (t *Tray) showContextMenu() {
 			t.onShow()
 		}
 	case CMD_AUTOSTART:
-		enabled := IsAutoStartEnabled(t.appName)
-		_ = SetAutoStart(t.appName, !enabled)
+		enabled := IsAutoStartEnabled(regName)
+		_ = SetAutoStart(regName, !enabled)
 	case CMD_EXIT:
 		if t.onExit != nil {
 			t.onExit()
@@ -240,10 +263,19 @@ func (t *Tray) showContextMenu() {
 }
 
 func Start(appName string, onShow func(), onExit func()) *Tray {
+	return StartWithOptions(appName, appName, "", onShow, onExit)
+}
+
+func StartWithOptions(appName, regName, iconExePath string, onShow func(), onExit func()) *Tray {
+	if regName == "" {
+		regName = appName
+	}
 	t := &Tray{
-		appName: appName,
-		onShow:  onShow,
-		onExit:  onExit,
+		appName:     appName,
+		regName:     regName,
+		iconExePath: iconExePath,
+		onShow:      onShow,
+		onExit:      onExit,
 	}
 	currentTray = t
 
@@ -280,11 +312,17 @@ func Start(appName string, onShow func(), onExit func()) *Tray {
 		t.hWnd = syscall.Handle(hWnd)
 
 		var hIcon syscall.Handle
-		exePath, err := os.Executable()
-		if err == nil {
+		var iconCandidates []string
+		if t.iconExePath != "" {
+			iconCandidates = append(iconCandidates, t.iconExePath)
+		}
+		if exePath, err := os.Executable(); err == nil && exePath != "" {
+			iconCandidates = append(iconCandidates, exePath)
+		}
+		for _, candidate := range iconCandidates {
 			var hLarge, hSmall syscall.Handle
 			r, _, _ := procExtractIconExW.Call(
-				uintptr(unsafe.Pointer(utf16Ptr(exePath))),
+				uintptr(unsafe.Pointer(utf16Ptr(candidate))),
 				0,
 				uintptr(unsafe.Pointer(&hLarge)),
 				uintptr(unsafe.Pointer(&hSmall)),
@@ -292,8 +330,10 @@ func Start(appName string, onShow func(), onExit func()) *Tray {
 			)
 			if r > 0 && hSmall != 0 {
 				hIcon = hSmall
+				break
 			} else if r > 0 && hLarge != 0 {
 				hIcon = hLarge
+				break
 			}
 		}
 		if hIcon == 0 {

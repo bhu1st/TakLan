@@ -1,4 +1,4 @@
-package main
+package engine
 
 import "testing"
 
@@ -18,14 +18,13 @@ func TestNormalizeHostInput(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		got, err := normalizeHostInput(tc.input)
+		got, err := NormalizeHostInput(tc.input)
 		if (err != nil) != tc.wantErr {
-			t.Errorf("normalizeHostInput(%q) err=%v, wantErr=%v", tc.input, err, tc.wantErr)
+			t.Errorf("NormalizeHostInput(%q) err=%v, wantErr=%v", tc.input, err, tc.wantErr)
 			continue
 		}
 		if !tc.wantErr && got != tc.want {
-			t.Errorf("normalizeHostInput(%q) = %q, want %q", tc.input, got, tc.want)
+			t.Errorf("NormalizeHostInput(%q) = %q, want %q", tc.input, got, tc.want)
 		}
 	}
 }
-

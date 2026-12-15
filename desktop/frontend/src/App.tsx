@@ -18,6 +18,7 @@ import {
   RejectFileTransfer,
   ConnectToHost,
   RescanNetwork,
+  GetPendingFocusPeer,
 } from '../wailsjs/go/main/App';
 
 // Safe wrapper for Wails runtime events listener
@@ -43,6 +44,10 @@ export function App() {
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
   const [serverAddr, setServerAddr] = useState('Connecting...');
   const [peers, setPeers] = useState<Peer[]>([]);
+  const peersRef = useRef<Peer[]>([]);
+  useEffect(() => {
+    peersRef.current = peers;
+  }, [peers]);
 
   const [selectedTargetId, setSelectedTargetId] = useState<string>(''); // "" for general channel
   const [selectedTargetHostname, setSelectedTargetHostname] = useState<string>('');
@@ -89,26 +94,7 @@ export function App() {
     };
   }, []);
 
-  // Listen for window minimize to hide to system tray
-  useEffect(() => {
-    const handleMinimizeCheck = async () => {
-      try {
-        if ((window as any).runtime && (window as any).runtime.WindowIsMinimised) {
-          const isMinimised = await (window as any).runtime.WindowIsMinimised();
-          if (isMinimised && (window as any).runtime.WindowHide) {
-            (window as any).runtime.WindowHide();
-          }
-        }
-      } catch (e) {
-        // ignore
-      }
-    };
-
-    window.addEventListener('resize', handleMinimizeCheck);
-    return () => {
-      window.removeEventListener('resize', handleMinimizeCheck);
-    };
-  }, []);
+  // Note: Background agent owns the system tray; closing or minimizing the UI window preserves LAN connectivity.
 
   const [hasMoreHistory, setHasMoreHistory] = useState<boolean>(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState<boolean>(false);
@@ -316,6 +302,25 @@ export function App() {
       .catch(err => {
         console.warn("GetInitialState failed or running in browser mode:", err);
       });
+
+    const focusPeerByTarget = (targetHostname: string) => {
+      if (!targetHostname) return;
+      const match = peersRef.current.find(
+        p => p.hostname === targetHostname || p.id === targetHostname
+      );
+      setSelectedTargetId(match?.id || targetHostname);
+      setSelectedTargetHostname(match?.hostname || targetHostname);
+    };
+
+    GetPendingFocusPeer()
+      .then((target: string) => {
+        if (target) focusPeerByTarget(target);
+      })
+      .catch(() => {});
+
+    EventsOn('focus-peer', (targetHostname: string) => {
+      focusPeerByTarget(targetHostname);
+    });
 
     EventsOn('initial-state-updated', applyInitialState);
 
